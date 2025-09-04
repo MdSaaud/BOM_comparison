@@ -1,0 +1,710 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BOM Comparison Tool</title>
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            margin: 20px;
+        }
+        h1 {
+            color: #333;
+            text-align: center;
+        }
+        .container {
+            display: flex;
+            justify-content: space-between;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .bom-container {
+            width: 48%;
+            min-width: 400px;
+            margin-bottom: 20px;
+        }
+        .bom-table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-bottom: 20px;
+            font-size: 14px;
+        }
+        .bom-table th, .bom-table td {
+            border: 1px solid #ddd;
+            padding: 8px;
+            text-align: left;
+        }
+        .bom-table th {
+            background-color: #f2f2f2;
+            position: sticky;
+            top: 0;
+        }
+        .bom-table tr:nth-child(even) {
+            background-color: #f9f9f9;
+        }
+        .diff-qty {
+            background-color: #ffcccc !important;
+        }
+        .diff-rev {
+            background-color: #ccffcc !important;
+        }
+        .bom-table tr.missing {
+            background-color: #ffffcc !important;
+        }
+        .bom-table tr.new-part {
+            background-color: #ffcc99 !important;
+        }
+        .controls {
+            margin-bottom: 20px;
+            text-align: center;
+        }
+        #fileInput {
+            margin-bottom: 10px;
+        }
+        .summary {
+            margin-top: 20px;
+            padding: 15px;
+            background-color: #f5f5f5;
+            border-radius: 5px;
+        }
+        .legend {
+            display: flex;
+            justify-content: center;
+            margin-bottom: 20px;
+            flex-wrap: wrap;
+        }
+        .legend-item {
+            display: flex;
+            align-items: center;
+            margin: 0 10px;
+        }
+        .legend-color {
+            width: 20px;
+            height: 20px;
+            margin-right: 5px;
+            border: 1px solid #ddd;
+        }
+        .table-title {
+            text-align: center;
+            margin-bottom: 10px;
+            font-weight: bold;
+        }
+        .action-buttons {
+            text-align: center;
+            margin-top: 20px;
+        }
+        .action-buttons button {
+            margin: 0 10px;
+            padding: 8px 16px;
+            background-color: #4CAF50;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+        .action-buttons button:hover {
+            background-color: #45a049;
+        }
+    </style>
+</head>
+<body>
+    <h1>BOM Comparison Tool</h1>
+    <div class="controls">
+        <input type="file" id="fileInput" accept=".xlsx, .xls">
+        <button id="compareBtn">Compare BOMs</button>
+    </div>
+    
+    <div class="legend">
+        <div class="legend-item">
+            <div class="legend-color" style="background-color: #ffcccc;"></div>
+            <span>Quantity Difference</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background-color: #ccffcc;"></div>
+            <span>Revision Difference</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background-color: #ffffcc;"></div>
+            <span>Missing Part (only in BOM 1)</span>
+        </div>
+        <div class="legend-item">
+            <div class="legend-color" style="background-color: #ffcc99;"></div>
+            <span>New Part (only in BOM 2)</span>
+        </div>
+    </div>
+    
+    <div class="container">
+        <div class="bom-container">
+            <div class="table-title">BOM Table 1</div>
+            <table id="bomTable1" class="bom-table">
+                <thead>
+                    <tr>
+                        <th>Part Number</th>
+                        <th>Description</th>
+                        <th>Quantity</th>
+                        <th>Revision</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+        <div class="bom-container">
+            <div class="table-title">BOM Table 2</div>
+            <table id="bomTable2" class="bom-table">
+                <thead>
+                    <tr>
+                        <th>Part Number</th>
+                        <th>Description</th>
+                        <th>Quantity</th>
+                        <th>Revision</th>
+                    </tr>
+                </thead>
+                <tbody></tbody>
+            </table>
+        </div>
+    </div>
+    
+    <div class="summary" id="summary">
+        <h3>Comparison Summary</h3>
+        <p>Please upload an Excel file with two BOM tables to compare.</p>
+    </div>
+
+    <div class="action-buttons" id="actionButtons" style="display: none;">
+        <button id="downloadExcelBtn">Download Excel Report</button>
+        <button id="downloadPdfBtn">Download PDF Report</button>
+    </div>
+
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+    <script>
+        // Store current BOM data for PDF generation
+        let currentBom1 = [];
+        let currentBom2 = [];
+        let comparisonResults = null;
+        
+        document.getElementById('compareBtn').addEventListener('click', compareBOMs);
+        document.getElementById('downloadExcelBtn').addEventListener('click', downloadResults);
+        document.getElementById('downloadPdfBtn').addEventListener('click', downloadPdfReport);
+        
+        function compareBOMs() {
+            const fileInput = document.getElementById('fileInput');
+            const file = fileInput.files[0];
+            
+            if (!file) {
+                alert('Please select an Excel file first.');
+                return;
+            }
+            
+            const reader = new FileReader();
+            reader.onload = function(e) {
+                try {
+                    const data = new Uint8Array(e.target.result);
+                    const workbook = XLSX.read(data, { type: 'array' });
+                    
+                    // Get the first two sheets (assuming they contain the BOMs)
+                    const sheetNames = workbook.SheetNames;
+                    if (sheetNames.length < 2) {
+                        alert('The Excel file must contain at least two sheets.');
+                        return;
+                    }
+                    
+                    const sheet1 = workbook.Sheets[sheetNames[0]];
+                    const sheet2 = workbook.Sheets[sheetNames[1]];
+                    
+                    // Convert sheets to JSON
+                    const bom1 = XLSX.utils.sheet_to_json(sheet1, { header: ['partNumber', 'description', 'quantity', 'revision'] });
+                    const bom2 = XLSX.utils.sheet_to_json(sheet2, { header: ['partNumber', 'description', 'quantity', 'revision'] });
+                    
+                    // Process BOM data with more precise column mapping
+                    currentBom1 = processBOM(bom1);
+                    currentBom2 = processBOM(bom2);
+                    
+                    // Display BOMs and compare
+                    displayBOMs(currentBom1, currentBom2);
+                    comparisonResults = compareAndHighlight(currentBom1, currentBom2);
+                    
+                    // Show action buttons
+                    document.getElementById('actionButtons').style.display = 'block';
+                } catch (error) {
+                    alert('Error processing the Excel file: ' + error.message);
+                    console.error(error);
+                }
+            };
+            reader.onerror = function() {
+                alert('Error reading the file.');
+            };
+            reader.readAsArrayBuffer(file);
+        }
+        
+        function processBOM(bomData) {
+            // Improved processing with better data validation
+            const processed = [];
+            
+            for (const item of bomData) {
+                // Skip empty rows
+                if (!item.partNumber && !item.description && !item.quantity && !item.revision) {
+                    continue;
+                }
+                
+                // Clean and validate each field
+                const partNumber = String(item.partNumber || '').trim();
+                let description = String(item.description || '').trim();
+                let quantity = String(item.quantity || '').trim();
+                let revision = String(item.revision || '').trim();
+                
+                // Validate quantity - should be numeric
+                if (!quantity.match(/^\d+$/) || partNumber === quantity) {
+                    quantity = '';
+                }
+                
+                // Validate revision - should be alphanumeric and short
+                if (!revision.match(/^[A-Za-z0-9]{1,5}$/) || partNumber === revision) {
+                    revision = '';
+                }
+                
+                // Skip if no part number
+                if (!partNumber) continue;
+                
+                processed.push({
+                    partNumber,
+                    description: description || '',
+                    quantity: quantity || '',
+                    revision: revision || ''
+                });
+            }
+            return processed;
+        }
+        
+        function displayBOMs(bom1, bom2) {
+            const table1 = document.getElementById('bomTable1').getElementsByTagName('tbody')[0];
+            const table2 = document.getElementById('bomTable2').getElementsByTagName('tbody')[0];
+            
+            table1.innerHTML = '';
+            table2.innerHTML = '';
+            
+            // Display BOM 1
+            bom1.forEach(item => {
+                const row = table1.insertRow();
+                row.insertCell(0).textContent = item.partNumber;
+                row.insertCell(1).textContent = item.description;
+                row.insertCell(2).textContent = item.quantity;
+                row.insertCell(3).textContent = item.revision;
+            });
+            
+            // Display BOM 2
+            bom2.forEach(item => {
+                const row = table2.insertRow();
+                row.insertCell(0).textContent = item.partNumber;
+                row.insertCell(1).textContent = item.description;
+                row.insertCell(2).textContent = item.quantity;
+                row.insertCell(3).textContent = item.revision;
+            });
+        }
+        
+        function compareAndHighlight(bom1, bom2) {
+            const table1 = document.getElementById('bomTable1').getElementsByTagName('tbody')[0];
+            const table2 = document.getElementById('bomTable2').getElementsByTagName('tbody')[0];
+            
+            // Clear any existing classes first
+            for (let i = 0; i < table1.rows.length; i++) {
+                table1.rows[i].className = '';
+                for (let j = 0; j < table1.rows[i].cells.length; j++) {
+                    table1.rows[i].cells[j].className = '';
+                }
+            }
+            for (let i = 0; i < table2.rows.length; i++) {
+                table2.rows[i].className = '';
+                for (let j = 0; j < table2.rows[i].cells.length; j++) {
+                    table2.rows[i].cells[j].className = '';
+                }
+            }
+            
+            // Create maps for quick lookup
+            const bom1Map = new Map();
+            bom1.forEach((item, index) => {
+                if (item.partNumber) {
+                    bom1Map.set(item.partNumber, { index, item });
+                }
+            });
+            
+            const bom2Map = new Map();
+            bom2.forEach((item, index) => {
+                if (item.partNumber) {
+                    bom2Map.set(item.partNumber, { index, item });
+                }
+            });
+            
+            let quantityDiffs = 0;
+            let revisionDiffs = 0;
+            let onlyInBom1 = 0;
+            let onlyInBom2 = 0;
+            
+            // Store highlights for PDF generation
+            const highlights = {
+                bom1Highlights: {},
+                bom2Highlights: {},
+                cellHighlights: {
+                    bom1: {},
+                    bom2: {}
+                }
+            };
+            
+            // Check items in BOM1 against BOM2
+            for (const [partNum, {index, item}] of bom1Map) {
+                const bom2Item = bom2Map.get(partNum);
+                
+                if (!bom2Item) {
+                    // Part exists only in BOM1 - highlight in yellow
+                    table1.rows[index].classList.add('missing');
+                    highlights.bom1Highlights[index] = 'missing';
+                    onlyInBom1++;
+                } else {
+                    // Part exists in both BOMs - compare quantity and revision
+                    // Compare quantity if both have values
+                    if (item.quantity && bom2Item.item.quantity && item.quantity !== bom2Item.item.quantity) {
+                        table1.rows[index].cells[2].classList.add('diff-qty');
+                        table2.rows[bom2Item.index].cells[2].classList.add('diff-qty');
+                        highlights.cellHighlights.bom1[`${index}-2`] = 'diff-qty';
+                        highlights.cellHighlights.bom2[`${bom2Item.index}-2`] = 'diff-qty';
+                        quantityDiffs++;
+                    }
+                    // Compare revision if both have values
+                    if (item.revision && bom2Item.item.revision && item.revision !== bom2Item.item.revision) {
+                        table1.rows[index].cells[3].classList.add('diff-rev');
+                        table2.rows[bom2Item.index].cells[3].classList.add('diff-rev');
+                        highlights.cellHighlights.bom1[`${index}-3`] = 'diff-rev';
+                        highlights.cellHighlights.bom2[`${bom2Item.index}-3`] = 'diff-rev';
+                        revisionDiffs++;
+                    }
+                }
+            }
+            
+            // Check for parts in BOM2 that are missing in BOM1
+            for (const [partNum, {index}] of bom2Map) {
+                if (!bom1Map.has(partNum)) {
+                    // Part exists only in BOM2 - highlight in orange
+                    table2.rows[index].classList.add('new-part');
+                    highlights.bom2Highlights[index] = 'new-part';
+                    onlyInBom2++;
+                }
+            }
+            
+            // Update summary
+            const summary = document.getElementById('summary');
+            summary.innerHTML = `
+                <h3>Comparison Summary</h3>
+                <p><strong>Parts with quantity differences:</strong> ${quantityDiffs}</p>
+                <p><strong>Parts with revision differences:</strong> ${revisionDiffs}</p>
+                <p><strong>Parts only in BOM Table 1:</strong> ${onlyInBom1}</p>
+                <p><strong>Parts only in BOM Table 2:</strong> ${onlyInBom2}</p>
+                <p><strong>Total parts in BOM Table 1:</strong> ${bom1.length}</p>
+                <p><strong>Total parts in BOM Table 2:</strong> ${bom2.length}</p>
+            `;
+            
+            // Return comparison results for PDF generation
+            return {
+                summary: {
+                    quantityDiffs,
+                    revisionDiffs,
+                    onlyInBom1,
+                    onlyInBom2,
+                    totalBom1: bom1.length,
+                    totalBom2: bom2.length
+                },
+                ...highlights
+            };
+        }
+
+        function downloadResults() {
+            if (!currentBom1 || currentBom1.length === 0 || !comparisonResults) {
+                alert('No comparison data found. Please run comparison first.');
+                return;
+            }
+
+            try {
+                // Create Excel data with headers
+                const bom1Data = [['Part Number', 'Description', 'Quantity', 'Revision', 'Status']];
+                const bom2Data = [['Part Number', 'Description', 'Quantity', 'Revision', 'Status']];
+                
+                // Process BOM 1 data
+                currentBom1.forEach((item, index) => {
+                    let status = 'Match';
+                    if (comparisonResults.bom1Highlights[index] === 'missing') {
+                        status = 'Only in BOM 1';
+                    } else {
+                        const hasQtyDiff = comparisonResults.cellHighlights.bom1[`${index}-2`] === 'diff-qty';
+                        const hasRevDiff = comparisonResults.cellHighlights.bom1[`${index}-3`] === 'diff-rev';
+                        if (hasQtyDiff && hasRevDiff) {
+                            status = 'Qty & Rev Difference';
+                        } else if (hasQtyDiff) {
+                            status = 'Qty Difference';
+                        } else if (hasRevDiff) {
+                            status = 'Rev Difference';
+                        }
+                    }
+                    bom1Data.push([item.partNumber, item.description, item.quantity, item.revision, status]);
+                });
+
+                // Process BOM 2 data
+                currentBom2.forEach((item, index) => {
+                    let status = 'Match';
+                    if (comparisonResults.bom2Highlights[index] === 'new-part') {
+                        status = 'Only in BOM 2';
+                    } else {
+                        const hasQtyDiff = comparisonResults.cellHighlights.bom2[`${index}-2`] === 'diff-qty';
+                        const hasRevDiff = comparisonResults.cellHighlights.bom2[`${index}-3`] === 'diff-rev';
+                        if (hasQtyDiff && hasRevDiff) {
+                            status = 'Qty & Rev Difference';
+                        } else if (hasQtyDiff) {
+                            status = 'Qty Difference';
+                        } else if (hasRevDiff) {
+                            status = 'Rev Difference';
+                        }
+                    }
+                    bom2Data.push([item.partNumber, item.description, item.quantity, item.revision, status]);
+                });
+
+                // Create summary data
+                const summaryData = [
+                    ['BOM Comparison Summary'],
+                    [''],
+                    ['Metric', 'Count'],
+                    ['Parts with quantity differences', comparisonResults.summary.quantityDiffs],
+                    ['Parts with revision differences', comparisonResults.summary.revisionDiffs],
+                    ['Parts only in BOM 1', comparisonResults.summary.onlyInBom1],
+                    ['Parts only in BOM 2', comparisonResults.summary.onlyInBom2],
+                    ['Total parts in BOM 1', comparisonResults.summary.totalBom1],
+                    ['Total parts in BOM 2', comparisonResults.summary.totalBom2]
+                ];
+
+                // Create workbook
+                const wb = XLSX.utils.book_new();
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bom1Data), 'BOM 1 Results');
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(bom2Data), 'BOM 2 Results');
+                XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet(summaryData), 'Summary');
+
+                // Generate filename with timestamp
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+                const filename = `BOM_Comparison_${timestamp}.xlsx`;
+
+                // Trigger download
+                XLSX.writeFile(wb, filename);
+                
+            } catch (error) {
+                console.error('Download error:', error);
+                alert('Failed to generate download. Please check console for details.');
+            }
+        }
+
+        function downloadPdfReport() {
+            if (!currentBom1 || currentBom1.length === 0 || !comparisonResults) {
+                alert('No comparison data found. Please run comparison first.');
+                return;
+            }
+
+            try {
+                const { jsPDF } = window.jspdf;
+                const doc = new jsPDF();
+                
+                // Add title
+                doc.setFontSize(18);
+                doc.text('BOM Comparison Report', 105, 15, { align: 'center' });
+                
+                // Add date
+                doc.setFontSize(10);
+                const dateStr = new Date().toLocaleString();
+                doc.text(`Generated on: ${dateStr}`, 105, 22, { align: 'center' });
+                
+                // Add summary
+                doc.setFontSize(12);
+                doc.text('Comparison Summary', 14, 30);
+                
+                doc.setFontSize(10);
+                let y = 40;
+                doc.text(`Parts with quantity differences: ${comparisonResults.summary.quantityDiffs}`, 14, y);
+                y += 7;
+                doc.text(`Parts with revision differences: ${comparisonResults.summary.revisionDiffs}`, 14, y);
+                y += 7;
+                doc.text(`Parts only in BOM 1: ${comparisonResults.summary.onlyInBom1}`, 14, y);
+                y += 7;
+                doc.text(`Parts only in BOM 2: ${comparisonResults.summary.onlyInBom2}`, 14, y);
+                y += 7;
+                doc.text(`Total parts in BOM 1: ${comparisonResults.summary.totalBom1}`, 14, y);
+                y += 7;
+                doc.text(`Total parts in BOM 2: ${comparisonResults.summary.totalBom2}`, 14, y);
+                y += 15;
+                
+                // Add BOM 1 table
+                doc.setFontSize(12);
+                doc.text('BOM 1 Results', 14, y);
+                y += 7;
+                
+                const bom1TableData = currentBom1.map((item, index) => {
+                    let status = 'Match';
+                    if (comparisonResults.bom1Highlights[index] === 'missing') {
+                        status = 'Only in BOM 1';
+                    } else {
+                        const hasQtyDiff = comparisonResults.cellHighlights.bom1[`${index}-2`] === 'diff-qty';
+                        const hasRevDiff = comparisonResults.cellHighlights.bom1[`${index}-3`] === 'diff-rev';
+                        if (hasQtyDiff && hasRevDiff) {
+                            status = 'Qty & Rev Difference';
+                        } else if (hasQtyDiff) {
+                            status = 'Qty Difference';
+                        } else if (hasRevDiff) {
+                            status = 'Rev Difference';
+                        }
+                    }
+                    
+                    return [
+                        item.partNumber,
+                        item.description,
+                        item.quantity,
+                        item.revision,
+                        status
+                    ];
+                });
+                
+                doc.autoTable({
+                    startY: y,
+                    head: [['Part Number', 'Description', 'Quantity', 'Revision', 'Status']],
+                    body: bom1TableData,
+                    margin: { left: 14 },
+                    styles: {
+                        fontSize: 8,
+                        cellPadding: 2
+                    },
+                    headStyles: {
+                        fillColor: [242, 242, 242],
+                        textColor: 0
+                    },
+                    columnStyles: {
+                        0: { cellWidth: 30 },
+                        1: { cellWidth: 60 },
+                        2: { cellWidth: 20 },
+                        3: { cellWidth: 20 },
+                        4: { cellWidth: 30 }
+                    },
+                    didDrawCell: (data) => {
+                        // Highlight cells based on status
+                        if (data.column.index === 4) { // Status column
+                            if (data.cell.raw === 'Only in BOM 1') {
+                                data.cell.styles.fillColor = [255, 255, 204]; // Yellow
+                            } else if (data.cell.raw.includes('Difference')) {
+                                data.cell.styles.fillColor = data.cell.raw.includes('Qty') ? 
+                                    [255, 204, 204] : // Light red for Qty
+                                    [204, 255, 204];  // Light green for Rev
+                            }
+                        }
+                    }
+                });
+                
+                // Add BOM 2 table on a new page
+                doc.addPage();
+                y = 20;
+                doc.setFontSize(12);
+                doc.text('BOM 2 Results', 14, y);
+                y += 7;
+                
+                const bom2TableData = currentBom2.map((item, index) => {
+                    let status = 'Match';
+                    if (comparisonResults.bom2Highlights[index] === 'new-part') {
+                        status = 'Only in BOM 2';
+                    } else {
+                        const hasQtyDiff = comparisonResults.cellHighlights.bom2[`${index}-2`] === 'diff-qty';
+                        const hasRevDiff = comparisonResults.cellHighlights.bom2[`${index}-3`] === 'diff-rev';
+                        if (hasQtyDiff && hasRevDiff) {
+                            status = 'Qty & Rev Difference';
+                        } else if (hasQtyDiff) {
+                            status = 'Qty Difference';
+                        } else if (hasRevDiff) {
+                            status = 'Rev Difference';
+                        }
+                    }
+                    
+                    return [
+                        item.partNumber,
+                        item.description,
+                        item.quantity,
+                        item.revision,
+                        status
+                    ];
+                });
+                
+                doc.autoTable({
+                    startY: y,
+                    head: [['Part Number', 'Description', 'Quantity', 'Revision', 'Status']],
+                    body: bom2TableData,
+                    margin: { left: 14 },
+                    styles: {
+                        fontSize: 8,
+                        cellPadding: 2
+                    },
+                    headStyles: {
+                        fillColor: [242, 242, 242],
+                        textColor: 0
+                    },
+                    columnStyles: {
+                        0: { cellWidth: 30 },
+                        1: { cellWidth: 60 },
+                        2: { cellWidth: 20 },
+                        3: { cellWidth: 20 },
+                        4: { cellWidth: 30 }
+                    },
+                    didDrawCell: (data) => {
+                        // Highlight cells based on status
+                        if (data.column.index === 4) { // Status column
+                            if (data.cell.raw === 'Only in BOM 2') {
+                                data.cell.styles.fillColor = [255, 204, 153]; // Orange
+                            } else if (data.cell.raw.includes('Difference')) {
+                                data.cell.styles.fillColor = data.cell.raw.includes('Qty') ? 
+                                    [255, 204, 204] : // Light red for Qty
+                                    [204, 255, 204];  // Light green for Rev
+                            }
+                        }
+                    }
+                });
+                
+                // Add legend page
+                doc.addPage();
+                y = 20;
+                doc.setFontSize(12);
+                doc.text('Legend', 105, y, { align: 'center' });
+                y += 15;
+                
+                doc.setFontSize(10);
+                doc.setFillColor(255, 204, 204);
+                doc.rect(20, y, 10, 10, 'F');
+                doc.text('Quantity Difference', 35, y + 7);
+                y += 15;
+                
+                doc.setFillColor(204, 255, 204);
+                doc.rect(20, y, 10, 10, 'F');
+                doc.text('Revision Difference', 35, y + 7);
+                y += 15;
+                
+                doc.setFillColor(255, 255, 204);
+                doc.rect(20, y, 10, 10, 'F');
+                doc.text('Only in BOM 1', 35, y + 7);
+                y += 15;
+                
+                doc.setFillColor(255, 204, 153);
+                doc.rect(20, y, 10, 10, 'F');
+                doc.text('Only in BOM 2', 35, y + 7);
+                
+                // Generate filename with timestamp
+                const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+                const filename = `BOM_Comparison_${timestamp}.pdf`;
+                
+                // Save the PDF
+                doc.save(filename);
+                
+            } catch (error) {
+                console.error('PDF generation error:', error);
+                alert('Failed to generate PDF. Please check console for details.');
+            }
+        }
+    </script>
+</body>
+</html>
